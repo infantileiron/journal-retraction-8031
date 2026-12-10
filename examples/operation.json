@@ -1,0 +1,12 @@
+{
+  "command": "publish_editorial_notice",
+  "payload": {
+    "article": "WT-500",
+    "revision": 1,
+    "notice_id": "NT-509",
+    "notice_type": "retraction",
+    "location": "17.4:R9",
+    "explanation": "Withdrawn after correction review"
+  },
+  "expected_generation": 1
+}
