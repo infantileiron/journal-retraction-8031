@@ -55,6 +55,9 @@ def dispatch_get(service, actor, path, query):
         return {"events": service.events(actor, query_integer(query, "after", 0))}
     if path == "/v1/measurements":
         return service.measurements(actor, query_integer(query, "generation"))
+    if path == "/v1/handover":
+        return service.handover_sheet(
+            actor, query.get("previous"), query.get("current"))
     raise Missing("No such endpoint")
 
 
@@ -65,6 +68,14 @@ def dispatch_post(service, actor, path, payload, key):
         return service.preview(actor, payload)
     if path == "/v1/feedback":
         return service.add_feedback(actor, payload)
+    if path == "/v1/handover/seed":
+        return service.seed_handover_scenario(actor, bool(payload.get("with_third", False)))
+    if path == "/v1/handover/lookups":
+        return service.register_handover_lookups(actor, payload, key)
+    if path in ("/v1/handover/receipt", "/v1/handover/receipts"):
+        return service.register_handover_receipt(actor, payload, key)
+    if path in ("/v1/handover/seat-intake", "/v1/handover/intake", "/v1/handover/dispatch"):
+        return service.record_handover_intake(actor, payload, key)
     commands = {"ingest", "stage", "publish", "rollback", "operate"}
     prefix = "/v1/"
     if path.startswith(prefix) and path[len(prefix):] in commands:

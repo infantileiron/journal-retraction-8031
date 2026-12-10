@@ -1,4 +1,4 @@
-from app import deltas, feedback, inventory, journal, observability, policies, release_checks, releases
+from app import deltas, feedback, handover, inventory, journal, observability, policies, release_checks, releases
 from app.access import Actor
 from app.db import Store
 from app.domain.contracts import COMMANDS, DEMOS, OTHER_POLICY, POLICY, PROFILE, RECORDS
@@ -76,9 +76,81 @@ class CatalogService:
         with self.store.transaction(write=True) as db:
             return feedback.record(db, actor.name, payload)
 
+    def handover_sheet(self, actor, previous=None, current=None):
+        """Read the shift handover sheet (rates, exact delta, dispatch opinion)."""
+        actor.require("search")
+        with self.store.transaction() as db:
+            return handover.build_sheet(db, previous, current)
+
+    # 习惯命名别名
+    handover = handover_sheet
+    handover_report = handover_sheet
+    get_handover = handover_sheet
+    read_handover = handover_sheet
+
+    def seed_handover_scenario(self, actor=None, with_third=False):
+        with self.store.transaction(write=True) as db:
+            result = handover.seed_story(db, with_third=with_third)
+            if actor is not None:
+                journal.append(db, actor.name, "handover-seed", None, result)
+            return result
+
+    seed_handover = seed_handover_scenario
+
+    def register_handover_lookups(self, actor, payload, key=None):
+        actor.require("search")
+        body = object_value(payload)
+        with self.store.transaction(write=True) as db:
+            def apply():
+                result = handover.register_lookups(db, body)
+                journal.append(db, actor.name, "handover-lookups", None,
+                               {"registered": result["registered"], "skipped": result["skipped"]})
+                return result
+            if key:
+                return journal.once(db, actor.name, key, "handover-lookups", body, apply)
+            return apply()
+
+    def register_handover_receipt(self, actor, payload, key=None):
+        actor.require("search")
+        body = object_value(payload)
+        with self.store.transaction(write=True) as db:
+            def apply():
+                result = handover.register_receipt(db, actor.name, body)
+                journal.append(db, actor.name, "handover-receipt", None,
+                               {"receipt_id": result.get("receipt", {}).get("receipt_id")
+                                if result.get("receipt") else body.get("receipt_id"),
+                                "recorded": result["recorded"], "state": result.get("state")})
+                return result
+            if key:
+                return journal.once(db, actor.name, key, "handover-receipt", body, apply)
+            return apply()
+
+    def record_handover_intake(self, actor, payload, key=None):
+        actor.require("search")
+        body = object_value(payload)
+        with self.store.transaction(write=True) as db:
+            def apply():
+                result = handover.record_intake(db, actor.name, body)
+                journal.append(db, actor.name, "handover-seat-intake", None,
+                               {"label": result["label"], "recorded": result["recorded"]})
+                return result
+            if key:
+                return journal.once(db, actor.name, key, "handover-intake", body, apply)
+            return apply()
+
+    submit_handover_receipt = register_handover_receipt
+    record_seat_intake = record_handover_intake
+    accept_review_seat = record_handover_intake
+
     def edit(self, actor, action, body, key):
-        actor.require("publish" if action in {"publish", "rollback"} else
-                      "workflow" if action == "operate" else "edit")
+        if action in {"publish", "rollback"}:
+            actor.require("publish")
+        elif action == "operate":
+            actor.require("workflow")
+        elif action.startswith("handover-"):
+            actor.require("search")
+        else:
+            actor.require("edit")
         body = object_value(body)
         with self.store.transaction(write=True) as db:
             def apply():
@@ -97,6 +169,14 @@ class CatalogService:
                 elif action == "operate":
                     output = operate(db, actor, body.get("command"), body.get("payload", {}),
                                      body.get("expected_generation"))
+                elif action == "handover-seed":
+                    output = handover.seed_story(db, bool(body.get("with_third", False)))
+                elif action == "handover-lookups":
+                    output = handover.register_lookups(db, body)
+                elif action == "handover-receipt":
+                    output = handover.register_receipt(db, actor.name, body)
+                elif action == "handover-intake":
+                    output = handover.record_intake(db, actor.name, body)
                 else:
                     raise BusinessError("Unknown change operation")
                 current = releases.active(db)

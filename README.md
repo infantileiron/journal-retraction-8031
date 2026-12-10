@@ -33,6 +33,28 @@ python3 -m unittest
 - 10:10 旧勘误在普通检索中合并到撤稿入口。
 - 10:20 文摘组用现行通知更新刊期索引。
 
+## 交班单（换版采用率与派单）
+
+刊务组更换撤稿目录后，交班单统计各版“查到出处”的查阅中最终采用出处的稿件：
+每次有结果的查阅算一份稿件，同一次查阅采用两条出处仍只算一份采用稿。
+
+```sh
+export CATALOG_DB=data/handover.sqlite3
+python3 -m app --role publisher --actor desk handover-seed          # 上版 2000/1、新版 2001/1 + 1 份待回执
+python3 -m app --role editor --actor abstract-editor handover       # 读差值、升降与派单意见
+python3 -m app --role publisher --actor desk handover-intake examples/handover-intake.json --key intake-1
+python3 -m app --role publisher --actor desk handover-receipt examples/handover-receipt.json --key receipt-1
+```
+
+`handover` 返回精确比例差值（初始场景为 `-1/4002000`，即新版 `1/2001` 低于上版
+`1/2000`，趋势“下降”）。新版那份只登记打开出处的稿件在回执齐前，派单意见为
+“等回执”；复核席接件记录固定写“本班复核”。回执齐全后：采用率低于上版写
+“送复核”，持平或回升写“免复核”（采用回执补登为采用时，第二版变为两份采用稿，
+差值 `1999/4002000`、趋势“上升”，意见“免复核”）。回执以 `receipt_id` 幂等，
+两人并发重试同一张回执只生效一次；交班单在单个读事务内生成，差值与派单意见
+始终对应同一刻登记。HTTP 对应 `GET /v1/handover` 与
+`POST /v1/handover/seed|lookups|receipts|seat-intake`，详见 [HTTP 字段](docs/http.md)。
+
 ## HTTP 服务
 
 通过环境变量传入三枚不同、长度至少 24 位的 ASCII 令牌。
@@ -66,6 +88,8 @@ app/                  Python 应用入口、命令和 HTTP 服务
   mutations.py        在同一事务内执行领域操作和重新发布
   feedback.py        曝光与反馈登记
   journal.py         幂等回执和审计事件
+  handover.py        换版交班单：采用率精确差值、派单状态机、幂等回执与复核席接件
+  handover_sheet.py  交班单公共接口的兼容转发模块
   domain/            本业务查询、写入规则与演示数据
     contracts.py    项目约定、演示数据和可用操作
     engine.py       在线检索、推荐或答案选择

@@ -1,4 +1,4 @@
-VERSION = 1
+VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -79,4 +79,53 @@ CREATE TABLE IF NOT EXISTS responses (
 CREATE INDEX IF NOT EXISTS changes_by_document ON changes(document_id, change_no DESC);
 CREATE INDEX IF NOT EXISTS impression_actor ON impressions(actor, generation);
 CREATE INDEX IF NOT EXISTS journal_generation ON journal(generation, event DESC);
+CREATE TABLE IF NOT EXISTS handover_editions (
+    code TEXT PRIMARY KEY,
+    ordinal INTEGER NOT NULL UNIQUE CHECK(ordinal > 0),
+    label TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS handover_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handover_lookups (
+    id TEXT PRIMARY KEY,
+    edition_code TEXT NOT NULL REFERENCES handover_editions(code),
+    ordinal INTEGER NOT NULL,
+    sources INTEGER NOT NULL DEFAULT 1 CHECK(sources >= 1 AND sources <= 100),
+    adopted_sources INTEGER NOT NULL DEFAULT 0 CHECK(adopted_sources >= 0),
+    state TEXT NOT NULL CHECK(state IN ('found','opened','adopted','abandoned')),
+    receipt_id TEXT,
+    actor TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    settled_at TEXT,
+    UNIQUE(edition_code, ordinal)
+);
+CREATE INDEX IF NOT EXISTS handover_lookups_edition_state
+    ON handover_lookups(edition_code, state, ordinal);
+CREATE TABLE IF NOT EXISTS handover_receipts (
+    receipt_id TEXT PRIMARY KEY,
+    lookup_id TEXT NOT NULL REFERENCES handover_lookups(id),
+    edition_code TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK(decision IN ('adopt','abandon')),
+    adopted_sources INTEGER NOT NULL DEFAULT 1 CHECK(adopted_sources >= 1),
+    actor TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS handover_receipts_lookup ON handover_receipts(lookup_id);
+CREATE TABLE IF NOT EXISTS handover_seat_intakes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    seat_code TEXT NOT NULL,
+    edition_code TEXT NOT NULL,
+    lookup_id TEXT,
+    label TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('accepted','released')),
+    actor TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS handover_seat_active_once
+    ON handover_seat_intakes(seat_code) WHERE state = 'accepted';
 """

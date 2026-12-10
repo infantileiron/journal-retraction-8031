@@ -32,6 +32,7 @@ def command_handler(args, service, actor):
         tokens = from_environment()
         if args.seed:
             service.seed()
+            service.seed_handover_scenario()
         previous_handler = signal.signal(signal.SIGTERM, stop_server)
         with create_server((args.host, args.port), service, tokens) as server:
             print(dump({"status": "listening", "port": server.server_port}), flush=True)
@@ -51,6 +52,17 @@ def command_handler(args, service, actor):
         return {"events": service.events(actor, args.after)}
     if command == "measurements":
         return service.measurements(actor, args.generation)
+    if command == "handover":
+        return service.handover_sheet(actor, args.previous, args.current)
+    if command == "handover-seed":
+        return service.seed_handover_scenario(actor, args.with_third)
+    if command in {"handover-receipt", "handover-intake", "handover-lookups"}:
+        body = input_file(args.input)
+        if command == "handover-receipt":
+            return service.register_handover_receipt(actor, body, args.key)
+        if command == "handover-intake":
+            return service.record_handover_intake(actor, body, args.key)
+        return service.register_handover_lookups(actor, body, args.key)
     body = input_file(args.input)
     if command == "search":
         return service.search(actor, body, args.observe)
